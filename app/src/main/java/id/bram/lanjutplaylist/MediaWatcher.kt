@@ -164,7 +164,7 @@ class MediaWatcher : NotificationListenerService() {
     private val controllers = HashMap<String, MediaController>()
     private var pending: Resume? = null
     private var launchedAt = 0L
-    private var mismatches = 0
+    private val unmatched = LinkedHashSet<String>()
 
     var nowTitle: String? = null; private set
     var nowArtist: String? = null; private set
@@ -385,7 +385,20 @@ class MediaWatcher : NotificationListenerService() {
             if (p.queueTitle != null && qt != null) return norm(qt) == norm(p.queueTitle)
         } else {
             val items = YtApi.cached(this, p.listId)
-            if (!items.isNullOrEmpty()) return YtApi.match(items, title, artist) != null
+            if (!items.isNullOrEmpty()) {
+                if (YtApi.match(items, title, artist) != null) return true
+                if (norm(title) in Store.seen(this, p.id)) return true
+                // Titles in YT Music and the API don't always agree. Second opinion: are the
+                // upcoming tracks in YT Music's queue mostly from this playlist?
+                val q = c.queue.orEmpty().take(15)
+                if (q.size >= 4) {
+                    val hit = q.count { qi ->
+                        YtApi.match(items, qi.description.title?.toString() ?: "", qi.description.subtitle?.toString()) != null
+                    }
+                    if (hit * 2 >= q.size) return true
+                }
+                return false
+            }
         }
         val seen = Store.seen(this, p.id)
         if (seen.size < 10) return null
@@ -414,9 +427,12 @@ class MediaWatcher : NotificationListenerService() {
         if (otherPlaying && !playing && sinceLaunch > 15_000) { Store.setActive(this, null); return }
 
         // Switched playlist inside the app (or autoplay radio after the end)?
+        // Only let go after 3 DIFFERENT tracks in a row that don't belong (one odd title, or
+        // sitting on one track for a while, must not drop the playlist).
         if (playing && sinceLaunch > 15_000 && belongs(active, c, title, artist) == false) {
-            if (++mismatches < 2) return
-            mismatches = 0
+            unmatched.add(norm(title))
+            if (unmatched.size < 3) return
+            unmatched.clear()
             val other = all.firstOrNull {
                 it.id != activeId && it.service == active.service && belongs(it, c, title, artist) == true
             }
@@ -424,7 +440,7 @@ class MediaWatcher : NotificationListenerService() {
             if (other != null) saveInto(other, c, md, title, artist, st)
             return
         }
-        mismatches = 0
+        unmatched.clear()
         if (!playing && norm(active.lastTitle) != norm(title) && active.lastTitle != null) return
         saveInto(active, c, md, title, artist, st)
     }

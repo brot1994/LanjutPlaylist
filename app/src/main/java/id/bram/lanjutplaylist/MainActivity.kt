@@ -84,7 +84,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 14f; setTextColor(Color.WHITE)
             setPadding(dp(14), dp(10), dp(14), dp(10))
             background = rounded(Color.parseColor("#2A1A1A"), 12)
-            setOnClickListener { MediaWatcher.instance?.takeIf { it.resuming }?.cancelResume() }
+            setOnClickListener { onNowTap() }
         }
         root.addView(nowText, lp(bottom = 12))
 
@@ -250,6 +250,25 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Batal", null).show()
     }
 
+    /** Tap on the status box: stop a search, or pick which saved playlist this music belongs to. */
+    private fun onNowTap() {
+        val w = MediaWatcher.instance ?: return
+        if (w.resuming) { w.cancelResume(); return }
+        val svc = w.nowService ?: return
+        if (w.nowTitle == null) return
+        val list = Store.all(this).filter { it.service == svc }
+        if (list.isEmpty()) { toast("Belum ada playlist ${if (svc == "spotify") "Spotify" else "YT Music"} tersimpan"); return }
+        AlertDialog.Builder(this).setTitle("Lagu ini dicatat ke playlist…")
+            .setItems(list.map { it.name }.toTypedArray()) { _, i ->
+                Store.setActive(this, list[i].id)
+                w.record()
+                listSig = ""; refreshList()
+                toast("Dicatat ke ${list[i].name}")
+            }
+            .setNeutralButton("Jangan dicatat") { _, _ -> Store.setActive(this, null); listSig = ""; refreshList() }
+            .setNegativeButton("Batal", null).show()
+    }
+
     private fun refreshNow() {
         val w = MediaWatcher.instance
         val activeName = Store.activeId(this)?.let { Store.get(this, it)?.name }
@@ -263,7 +282,7 @@ class MainActivity : AppCompatActivity() {
             w.nowTitle == null -> "YouTube Music / Spotify sedang tidak memutar apa-apa"
             w.resuming -> "⏩ Sedang mencari lagu terakhir… (${w.nowTitle})\nTap di sini untuk berhenti"
             else -> (if (w.nowPlaying) "▶ " else "❚❚ ") + (if (w.nowService == "spotify") "[Spotify] " else "") + "${w.nowTitle} – ${w.nowArtist ?: ""}" +
-                "\nDicatat ke: " + (activeName ?: "— (tidak ada playlist aktif)")
+                "\nDicatat ke: " + (activeName ?: "— (tidak ada playlist aktif) · tap untuk pilih")
         }
     }
 

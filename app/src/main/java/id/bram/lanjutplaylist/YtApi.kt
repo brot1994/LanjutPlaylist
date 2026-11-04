@@ -124,10 +124,17 @@ object YtApi {
 
     // ------------------------------------------------------------ matching
 
-    private fun clean(s: String) = MediaWatcher.norm(
-        s.replace(Regex("[\\(\\[][^\\)\\]]*(official|video|audio|lyric|mv|visualizer|hd|4k)[^\\)\\]]*[\\)\\]]",
-            RegexOption.IGNORE_CASE), "")
-    )
+    /** Lower-case, drop "(Official Video)", "(feat. …)", "- Remastered" etc. and punctuation. */
+    private fun clean(s: String): String {
+        var x = s.replace(Regex("[\\(\\[][^\\)\\]]*(official|video|audio|lyric|mv|visualizer|hd|4k|feat|ft\\.|remaster|version|live)[^\\)\\]]*[\\)\\]]",
+            RegexOption.IGNORE_CASE), " ")
+        x = x.replace(Regex("\\s[-–]\\s[^-–]*(remaster|version|edit|live)[^-–]*$", RegexOption.IGNORE_CASE), " ")
+        x = x.replace(Regex("\\b(feat|ft)\\.?\\s.*$", RegexOption.IGNORE_CASE), " ")
+        x = x.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        return MediaWatcher.norm(x)
+    }
+
+    private fun words(s: String) = s.split(' ').filter { it.length > 1 }.toSet()
 
     /** Best-matching item for a YT Music title/artist, or null. */
     fun match(items: List<Item>, title: String, artist: String?): Item? {
@@ -141,9 +148,14 @@ object YtApi {
             val ch = MediaWatcher.norm(it.channel)
             var s = when {
                 it_t == t -> 100
-                it_t.endsWith(" - $t") || it_t.endsWith(" – $t") -> 90
+                it_t.endsWith(" $t") && t.length >= 3 -> 90
                 it_t.contains(t) && t.length >= 4 -> 60
-                else -> 0
+                t.contains(it_t) && it_t.length >= 4 -> 55
+                else -> {
+                    // most words of the song title appear in the video title
+                    val tw = words(t)
+                    if (tw.size >= 2 && tw.count { w -> w in words(it_t) } * 10 >= tw.size * 8) 50 else 0
+                }
             }
             if (s == 0) continue
             if (a.isNotEmpty() && (ch.contains(a) || it_t.contains(a))) s += 20
