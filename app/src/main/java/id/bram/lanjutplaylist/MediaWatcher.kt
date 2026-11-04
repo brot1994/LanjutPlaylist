@@ -388,7 +388,9 @@ class MediaWatcher : NotificationListenerService() {
             if (!items.isNullOrEmpty()) {
                 if (YtApi.match(items, title, artist) != null) return true
                 if (norm(title) in Store.seen(this, p.id)) return true
-                autoRefresh(p)
+                // Unknown track: maybe just added in YT Music. Re-read the playlist and don't
+                // judge until that read is done.
+                if (autoRefresh(p)) return null
                 // Titles in YT Music and the API don't always agree. Second opinion: are the
                 // upcoming tracks in YT Music's queue mostly from this playlist?
                 val q = c.queue.orEmpty().take(15)
@@ -401,20 +403,34 @@ class MediaWatcher : NotificationListenerService() {
                 return false
             }
         }
-        val seen = Store.seen(this, p.id)
-        if (seen.size < 10) return null
-        return norm(title) in seen
+        // Without the playlist's track list (no API key / private playlist) we can't tell new
+        // songs from autoplay, so never drop the playlist on a guess.
+        return null
     }
 
     private val lastRefresh = HashMap<String, Long>()
 
-    /** A track we don't know may have been added to the playlist in YT Music → re-read it (max every 10 min). */
-    private fun autoRefresh(p: Playlist) {
-        if (Store.apiKey(this) == null) return
+    private val refreshing = HashSet<String>()
+
+    /**
+     * A track we don't know may have been added to the playlist in YT Music → re-read it
+     * (max every 10 min). Returns true while that read is running or just finished (≤ 20 s),
+     * i.e. "too early to say this track isn't in the playlist".
+     */
+    private fun autoRefresh(p: Playlist): Boolean {
+        if (Store.apiKey(this) == null) return false
         val now = SystemClock.elapsedRealtime()
-        if (now - (lastRefresh[p.listId] ?: -600_000L) < 600_000) return
+        if (p.listId in refreshing) return true
+        val last = lastRefresh[p.listId]
+        if (last != null && now - last < 20_000) return true
+        if (last != null && now - last < 600_000) return false
         lastRefresh[p.listId] = now
-        Thread { YtApi.refresh(this, p.listId) }.start()
+        refreshing.add(p.listId)
+        Thread {
+            YtApi.refresh(this, p.listId)
+            handler.post { refreshing.remove(p.listId); lastRefresh[p.listId] = SystemClock.elapsedRealtime() }
+        }.start()
+        return true
     }
 
     fun record() {
