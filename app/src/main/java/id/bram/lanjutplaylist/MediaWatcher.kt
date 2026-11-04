@@ -388,6 +388,7 @@ class MediaWatcher : NotificationListenerService() {
             if (!items.isNullOrEmpty()) {
                 if (YtApi.match(items, title, artist) != null) return true
                 if (norm(title) in Store.seen(this, p.id)) return true
+                autoRefresh(p)
                 // Titles in YT Music and the API don't always agree. Second opinion: are the
                 // upcoming tracks in YT Music's queue mostly from this playlist?
                 val q = c.queue.orEmpty().take(15)
@@ -403,6 +404,17 @@ class MediaWatcher : NotificationListenerService() {
         val seen = Store.seen(this, p.id)
         if (seen.size < 10) return null
         return norm(title) in seen
+    }
+
+    private val lastRefresh = HashMap<String, Long>()
+
+    /** A track we don't know may have been added to the playlist in YT Music → re-read it (max every 10 min). */
+    private fun autoRefresh(p: Playlist) {
+        if (Store.apiKey(this) == null) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - (lastRefresh[p.listId] ?: -600_000L) < 600_000) return
+        lastRefresh[p.listId] = now
+        Thread { YtApi.refresh(this, p.listId) }.start()
     }
 
     fun record() {
