@@ -19,6 +19,7 @@ import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
+import id.bram.lanjutplaylist.Store.jumpStep
 import id.bram.lanjutplaylist.Store.seekToPos
 
 class MainActivity : AppCompatActivity() {
@@ -254,6 +255,7 @@ class MainActivity : AppCompatActivity() {
     private fun onNowTap() {
         val w = MediaWatcher.instance ?: return
         if (w.resuming) { w.cancelResume(); return }
+        if (w.jumpLeft > 0) { w.cancelJump(); return }
         val svc = w.nowService ?: return
         if (w.nowTitle == null) return
         val list = Store.all(this).filter { it.service == svc }
@@ -281,6 +283,7 @@ class MainActivity : AppCompatActivity() {
             w == null -> "Pemantau belum berjalan (cek izin akses notifikasi)"
             w.nowTitle == null -> "YouTube Music / Spotify sedang tidak memutar apa-apa"
             w.resuming -> "⏩ Sedang mencari lagu terakhir… (${w.nowTitle})\nTap di sini untuk berhenti"
+            w.jumpLeft > 0 -> "⏩ Maju lagu… sisa ${w.jumpLeft} (${w.nowTitle})\nTap di sini untuk berhenti"
             else -> (if (w.nowPlaying) "▶ " else "❚❚ ") + (if (w.nowService == "spotify") "[Spotify] " else "") + "${w.nowTitle} – ${w.nowArtist ?: ""}" +
                 "\nDicatat ke: " + (activeName ?: "— (tidak ada playlist aktif) · tap untuk pilih")
         }
@@ -359,6 +362,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 row.background = null; row.setPadding(0, 0, 0, 0); row.isClickable = false
                 outer.addView(row)
+                outer.addView(jumpRow(p), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 outer.addView(LyricsPanel(this), LinearLayout.LayoutParams(-1, -2).apply { rightMargin = dp(6) })
                 return outer
             }
@@ -402,6 +406,37 @@ class MainActivity : AppCompatActivity() {
         sub.setTextColor(Color.WHITE)
         btn.text = if (l.playing) "❚❚" else "▶"
         btn.textSize = if (l.playing) 20f else 24f
+    }
+
+    /** "⏩ Maju 10 lagu" — tap to skip, tap ⚙ (or long-press) to choose 10/20/30/40/50. */
+    private fun jumpRow(p: Playlist): View {
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val pillBg = { c: Int -> GradientDrawable().apply { setColor(c); cornerRadius = dp(20).toFloat() } }
+        val jump = TextView(this).apply {
+            text = "⏩  Maju $jumpStep lagu"; textSize = 15f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER; setPadding(dp(16), dp(10), dp(16), dp(10)); background = pillBg(Color.parseColor("#3A3A3A"))
+            setOnClickListener {
+                val w = MediaWatcher.instance ?: return@setOnClickListener
+                if (w.jumpLeft > 0) w.cancelJump() else w.jumpForward(p.service, jumpStep)
+                handler.postDelayed({ refreshNow() }, 200)
+            }
+            setOnLongClickListener { askJumpStep(); true }
+        }
+        bar.addView(jump)
+        bar.addView(TextView(this).apply {
+            text = "⚙"; textSize = 18f; setTextColor(dim); gravity = Gravity.CENTER
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setOnClickListener { askJumpStep() }
+        })
+        return bar
+    }
+
+    private fun askJumpStep() {
+        val opts = intArrayOf(10, 20, 30, 40, 50, 100)
+        AlertDialog.Builder(this).setTitle("Tombol ⏩ maju berapa lagu?")
+            .setSingleChoiceItems(opts.map { "$it lagu" }.toTypedArray(), opts.indexOf(jumpStep).coerceAtLeast(0)) { d, i ->
+                jumpStep = opts[i]; d.dismiss(); listSig = ""; refreshList()
+            }.show()
     }
 
     private fun onButton(p: Playlist) {

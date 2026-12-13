@@ -116,6 +116,11 @@ object Store {
         if (set.size != before && set.size <= 1500) sp.edit().putStringSet(id, set).apply()
     }
 
+    /** How many tracks the "⏩ Maju" button skips (10, 20, 30…). */
+    var Context.jumpStep: Int
+        get() = prefs(this).getInt("jumpStep", 10)
+        set(v) = prefs(this).edit().putInt("jumpStep", v).apply()
+
     var Context.seekToPos: Boolean
         get() = prefs(this).getBoolean("seek", true)
         set(v) = prefs(this).edit().putBoolean("seek", v).apply()

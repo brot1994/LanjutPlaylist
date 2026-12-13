@@ -434,7 +434,7 @@ class MediaWatcher : NotificationListenerService() {
     }
 
     fun record() {
-        if (pending != null) return
+        if (pending != null || jumpLeft > 0) return
         val all = Store.all(this)
         if (recordSpotify(all, Store.activeId(this))) return
         val activeId = Store.activeId(this) ?: return
@@ -513,6 +513,65 @@ class MediaWatcher : NotificationListenerService() {
             currentPos(st), md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0,
             st?.state == PlaybackState.STATE_PLAYING, trackIdOf(c)
         )
+    }
+
+    // ---------------------------------------------------------------- jump N tracks
+
+    /** Tracks still to skip in an ongoing "⏩ Maju N lagu" (0 = idle). */
+    var jumpLeft = 0; private set
+    private var jumpTotal = 0
+    private var jumpSvc = "ytm"
+    private var jumpLastTitle: String? = null
+    private var jumpLastAt = 0L
+    private var jumpRetries = 0
+    private val jumpLoop = object : Runnable {
+        override fun run() { if (stepJump()) handler.postDelayed(this, 200) }
+    }
+
+    /** Press "next" n times, one at a time (waits for each track change so none get lost). */
+    fun jumpForward(service: String, n: Int) {
+        if (pending != null || n <= 0) return
+        controllerFor(service) ?: return
+        jumpSvc = service; jumpTotal = n; jumpLeft = n
+        jumpLastTitle = null; jumpLastAt = 0; jumpRetries = 0
+        toast("⏩ Maju $n lagu…")
+        handler.removeCallbacks(jumpLoop)
+        handler.post(jumpLoop)
+    }
+
+    fun cancelJump() {
+        if (jumpLeft > 0) { jumpLeft = 0; handler.removeCallbacks(jumpLoop); toast("Lompat dihentikan"); record() }
+    }
+
+    private fun stepJump(): Boolean {
+        val c = controllerFor(jumpSvc) ?: run { jumpLeft = 0; return false }
+        val now = SystemClock.elapsedRealtime()
+        val title = c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+        if (jumpLastAt != 0L) {
+            if (norm(title) != norm(jumpLastTitle)) {
+                // the previous "next" landed
+                jumpLeft--; jumpRetries = 0
+                if (jumpLeft <= 0) {
+                    jumpLeft = 0
+                    toast("Maju $jumpTotal lagu → \"${title ?: "?"}\"")
+                    record(); tick()
+                    return false
+                }
+            } else if (now - jumpLastAt < 3000) {
+                return true                       // still waiting for the track to change
+            } else if (++jumpRetries > 2) {
+                val done = jumpTotal - jumpLeft
+                jumpLeft = 0
+                toast("Berhenti setelah $done lagu (mungkin playlist sudah habis)")
+                record(); tick()
+                return false
+            }
+        }
+        jumpLastTitle = title
+        jumpLastAt = now
+        c.transportControls.skipToNext()
+        listeners.toList().forEach { try { it() } catch (_: Exception) {} }
+        return true
     }
 
     fun pause(service: String) { controllerFor(service)?.transportControls?.pause() }

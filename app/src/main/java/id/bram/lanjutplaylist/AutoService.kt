@@ -12,6 +12,7 @@ import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import androidx.media.MediaBrowserServiceCompat
+import id.bram.lanjutplaylist.Store.jumpStep
 
 /**
  * Makes Lanjut Playlist show up in Android Auto as a media app.
@@ -115,6 +116,13 @@ class AutoService : MediaBrowserServiceCompat() {
     // ------------------------------------------------------------ controls
 
     private val callback = object : MediaSessionCompat.Callback() {
+        override fun onCustomAction(action: String?, extras: Bundle?) {
+            if (action != "jump" || radio()) return
+            val w = MediaWatcher.instance ?: return
+            if (w.jumpLeft > 0) { w.cancelJump(); return }
+            w.jumpForward(w.nowService ?: "ytm", jumpStep)
+        }
+
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
             if (mediaId?.startsWith("radio:") == true) {
                 val st = RadioStore.get(this@AutoService, mediaId.removePrefix("radio:")) ?: return
@@ -219,6 +227,9 @@ class AutoService : MediaBrowserServiceCompat() {
         } else {
             sb.setState(PlaybackStateCompat.STATE_PAUSED, 0, 1f, SystemClock.elapsedRealtime())
         }
+        val step = jumpStep
+        sb.addCustomAction(PlaybackStateCompat.CustomAction.Builder(
+            "jump", "Maju $step lagu", R.drawable.ic_jump).build())
         if (err != null) {
             // Shown by Android Auto as a short message while keeping controls usable.
             sb.setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, err)
