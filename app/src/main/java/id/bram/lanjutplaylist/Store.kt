@@ -121,6 +121,11 @@ object Store {
         get() = prefs(this).getInt("jumpStep", 10)
         set(v) = prefs(this).edit().putInt("jumpStep", v).apply()
 
+    /** Loop the playlist instead of letting YT Music / Spotify continue with other songs. Default on. */
+    var Context.loopPlaylist: Boolean
+        get() = prefs(this).getBoolean("loop", true)
+        set(v) = prefs(this).edit().putBoolean("loop", v).apply()
+
     var Context.seekToPos: Boolean
         get() = prefs(this).getBoolean("seek", true)
         set(v) = prefs(this).edit().putBoolean("seek", v).apply()

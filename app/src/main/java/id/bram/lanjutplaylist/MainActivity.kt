@@ -20,6 +20,7 @@ import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
 import id.bram.lanjutplaylist.Store.jumpStep
+import id.bram.lanjutplaylist.Store.loopPlaylist
 import id.bram.lanjutplaylist.Store.seekToPos
 
 class MainActivity : AppCompatActivity() {
@@ -98,6 +99,13 @@ class MainActivity : AppCompatActivity() {
         addRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(addRow, lp(top = 6, bottom = 18))
 
+        root.addView(CheckBox(this).apply {
+            musicOnly.add(this)
+            text = "🔁 Ulangi playlist (tidak memutar lagu di luar playlist)"
+            setTextColor(Color.WHITE); isChecked = loopPlaylist
+            buttonTintList = android.content.res.ColorStateList.valueOf(red)
+            setOnCheckedChangeListener { _, b -> loopPlaylist = b }
+        })
         root.addView(CheckBox(this).apply {
             musicOnly.add(this)
             text = "Lanjut dari detik terakhir (bukan dari awal lagu)"

@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.view.KeyEvent
 import android.widget.Toast
+import id.bram.lanjutplaylist.Store.loopPlaylist
 import id.bram.lanjutplaylist.Store.seekToPos
 
 /**
@@ -165,6 +166,45 @@ class MediaWatcher : NotificationListenerService() {
     private var pending: Resume? = null
     private var launchedAt = 0L
     private val unmatched = LinkedHashSet<String>()
+
+    // ---------------------------------------------------------------- loop playlist
+
+    private var lastSpotifyCtx: String? = null
+    private var loopedAt = 0L
+    private val repeatAsked = HashSet<Any>()
+
+    /** Ask the app itself to repeat the whole queue (works if its session supports it). */
+    private fun ensureRepeat(c: MediaController) {
+        val want = loopPlaylist
+        // ask once per session to turn repeat on; if the user switched loop off, undo what we did
+        if (want) { if (!repeatAsked.add(c.sessionToken)) return } else { if (!repeatAsked.remove(c.sessionToken)) return }
+        try {
+            val compat = android.support.v4.media.session.MediaControllerCompat(
+                this, android.support.v4.media.session.MediaSessionCompat.Token.fromToken(c.sessionToken))
+            val mode = if (want) android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ALL
+                else android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE
+            if (compat.repeatMode != mode) compat.transportControls.setRepeatMode(mode)
+        } catch (_: Exception) {}
+    }
+
+    /** Was the last recorded track one of the playlist's final two songs? (YT Music, needs the track list) */
+    private fun endedAfterLast(p: Playlist): Boolean {
+        val items = YtApi.cached(this, p.listId) ?: return false
+        if (items.size < 2 || p.lastTitle == null) return false
+        val tail = items.takeLast(2)
+        return YtApi.match(tail, p.lastTitle!!, p.lastArtist) != null
+    }
+
+    /** The playlist ran out and the app moved on to other songs: start it again from the top. */
+    private fun restartLoop(p: Playlist) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - loopedAt < 30_000) return
+        loopedAt = now
+        unmatched.clear()
+        Store.update(this, p.id) { it.lastTitle = null; it.lastArtist = null; it.lastVideoId = null; it.lastPos = 0 }
+        toast("🔁 ${p.name} selesai — diulang dari awal")
+        start(this, Store.get(this, p.id) ?: p, fromStart = true, viaSession = true) { }
+    }
 
     var nowTitle: String? = null; private set
     var nowArtist: String? = null; private set
@@ -354,8 +394,14 @@ class MediaWatcher : NotificationListenerService() {
         val playing = st.state == PlaybackState.STATE_PLAYING
         val active = all.firstOrNull { it.id == activeId }
         val match = all.firstOrNull { it.service == "spotify" && it.listId == ctx }
+        if (match != null && playing) { lastSpotifyCtx = ctx; ensureRepeat(c) }
 
         if (match == null) {
+            // The playlist we were on just ended and Spotify went on to other songs → loop it.
+            if (playing && active?.service == "spotify" && lastSpotifyCtx == active.listId &&
+                loopPlaylist && SystemClock.elapsedRealtime() - launchedAt > 15_000) {
+                restartLoop(active); return true
+            }
             // Something not in our list is playing on Spotify → let go of a Spotify playlist.
             if (playing && active?.service == "spotify" &&
                 SystemClock.elapsedRealtime() - launchedAt > 15_000) Store.setActive(this, null)
@@ -458,6 +504,7 @@ class MediaWatcher : NotificationListenerService() {
         // Only let go after 3 DIFFERENT tracks in a row that don't belong (one odd title, or
         // sitting on one track for a while, must not drop the playlist).
         if (playing && sinceLaunch > 15_000 && belongs(active, c, title, artist) == false) {
+            if (loopPlaylist && endedAfterLast(active)) { restartLoop(active); return }
             unmatched.add(norm(title))
             if (unmatched.size < 3) return
             unmatched.clear()
@@ -469,6 +516,7 @@ class MediaWatcher : NotificationListenerService() {
             return
         }
         unmatched.clear()
+        if (playing) ensureRepeat(c)
         if (!playing && norm(active.lastTitle) != norm(title) && active.lastTitle != null) return
         saveInto(active, c, md, title, artist, st)
     }
