@@ -40,7 +40,6 @@ class AutoService : MediaBrowserServiceCompat() {
     // ------------------------------------------------------------ experiment: stay on screen
 
     private var holdTrack: String? = null
-    private var holdCount = 0
     private var lastHold = 0L
 
     /**
@@ -48,17 +47,24 @@ class AutoService : MediaBrowserServiceCompat() {
      * that's YT Music / Spotify once they start. Re-activating our own (mirror) session
      * a few times per track moves it back to the top of that list.
      */
+    private var holdState = -1
+
     private fun maybeHold() {
         if (!holdAuto || radio()) return
         val c = MediaWatcher.instance?.currentController() ?: return
-        if (c.playbackState?.state != android.media.session.PlaybackState.STATE_PLAYING) return
+        val state = c.playbackState?.state ?: return
         val t = c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
-        if (t != holdTrack) { holdTrack = t; holdCount = 0 }
-        val now = SystemClock.elapsedRealtime()
-        if (holdCount >= 3 || now - lastHold < 2500) return
-        holdCount++; lastHold = now
-        reassert()
+        // New track or play/pause: YT Music / Spotify just grabbed the screen → take it back
+        // right away, then a few quick repeats while they settle.
+        if (t != holdTrack || state != holdState) {
+            holdTrack = t; holdState = state
+            handler.removeCallbacks(burst)
+            reassert(); lastHold = SystemClock.elapsedRealtime()
+            for (d in longArrayOf(500, 1500, 3000)) handler.postDelayed(burst, d)
+        }
     }
+
+    private val burst = Runnable { if (holdAuto && !radio()) reassert() }
 
     private fun reassert() {
         session.isActive = false
@@ -69,7 +75,7 @@ class AutoService : MediaBrowserServiceCompat() {
     private fun holdSoon() {
         if (!holdAuto) return
         holdTrack = null
-        for (d in longArrayOf(1500, 4000, 8000)) handler.postDelayed({ if (!radio()) reassert() }, d)
+        for (d in longArrayOf(800, 1500, 3000, 6000)) handler.postDelayed({ if (!radio()) reassert() }, d)
     }
 
     override fun onCreate() {
