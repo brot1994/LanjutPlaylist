@@ -12,6 +12,7 @@ import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import androidx.media.MediaBrowserServiceCompat
+import id.bram.lanjutplaylist.Store.holdAuto
 import id.bram.lanjutplaylist.Store.jumpStep
 
 /**
@@ -34,7 +35,42 @@ class AutoService : MediaBrowserServiceCompat() {
         PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SEEK_TO or
         PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID or PlaybackStateCompat.ACTION_STOP
 
-    private val mirror: () -> Unit = { handler.post { pushState() } }
+    private val mirror: () -> Unit = { handler.post { pushState(); maybeHold() } }
+
+    // ------------------------------------------------------------ experiment: stay on screen
+
+    private var holdTrack: String? = null
+    private var holdCount = 0
+    private var lastHold = 0L
+
+    /**
+     * Android Auto shows the app whose media session was most recently active & playing —
+     * that's YT Music / Spotify once they start. Re-activating our own (mirror) session
+     * a few times per track moves it back to the top of that list.
+     */
+    private fun maybeHold() {
+        if (!holdAuto || radio()) return
+        val c = MediaWatcher.instance?.currentController() ?: return
+        if (c.playbackState?.state != android.media.session.PlaybackState.STATE_PLAYING) return
+        val t = c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+        if (t != holdTrack) { holdTrack = t; holdCount = 0 }
+        val now = SystemClock.elapsedRealtime()
+        if (holdCount >= 3 || now - lastHold < 2500) return
+        holdCount++; lastHold = now
+        reassert()
+    }
+
+    private fun reassert() {
+        session.isActive = false
+        session.isActive = true
+        pushState()
+    }
+
+    private fun holdSoon() {
+        if (!holdAuto) return
+        holdTrack = null
+        for (d in longArrayOf(1500, 4000, 8000)) handler.postDelayed({ if (!radio()) reassert() }, d)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -141,6 +177,7 @@ class AutoService : MediaBrowserServiceCompat() {
                 handler.post { showMessage(m) }
             }
             handler.postDelayed({ notifyChildrenChanged(p.service) }, 8000)
+            holdSoon()
         }
 
         override fun onPlay() {

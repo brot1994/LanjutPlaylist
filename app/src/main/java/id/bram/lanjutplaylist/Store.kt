@@ -126,6 +126,11 @@ object Store {
         get() = prefs(this).getBoolean("loop", true)
         set(v) = prefs(this).edit().putBoolean("loop", v).apply()
 
+    /** Experiment: keep Lanjut Playlist's player on the Android Auto screen. Default off. */
+    var Context.holdAuto: Boolean
+        get() = prefs(this).getBoolean("holdAuto", false)
+        set(v) = prefs(this).edit().putBoolean("holdAuto", v).apply()
+
     var Context.seekToPos: Boolean
         get() = prefs(this).getBoolean("seek", true)
         set(v) = prefs(this).edit().putBoolean("seek", v).apply()

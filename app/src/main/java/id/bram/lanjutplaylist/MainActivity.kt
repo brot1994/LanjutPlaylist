@@ -19,6 +19,7 @@ import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
+import id.bram.lanjutplaylist.Store.holdAuto
 import id.bram.lanjutplaylist.Store.jumpStep
 import id.bram.lanjutplaylist.Store.loopPlaylist
 import id.bram.lanjutplaylist.Store.seekToPos
@@ -105,6 +106,13 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE); isChecked = loopPlaylist
             buttonTintList = android.content.res.ColorStateList.valueOf(red)
             setOnCheckedChangeListener { _, b -> loopPlaylist = b }
+        })
+        root.addView(CheckBox(this).apply {
+            musicOnly.add(this)
+            text = "🚗 Android Auto: tetap tampilkan Lanjut Playlist (eksperimen)"
+            setTextColor(Color.WHITE); isChecked = holdAuto
+            buttonTintList = android.content.res.ColorStateList.valueOf(red)
+            setOnCheckedChangeListener { _, b -> holdAuto = b }
         })
         root.addView(CheckBox(this).apply {
             musicOnly.add(this)
