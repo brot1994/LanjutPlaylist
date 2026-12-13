@@ -411,6 +411,9 @@ class MainActivity : AppCompatActivity() {
         badge.text = appLabel + if (l.playing) "  ·  ▶ SEDANG DIPUTAR" else "  ·  ❚❚ DIJEDA"
         sub.text = "${l.title}" + (l.artist?.let { " – $it" } ?: "") +
             "\n${fmt(l.pos)}" + (if (l.dur > 0) " / ${fmt(l.dur)}" else "")
+        MediaWatcher.instance?.trackNumber(p)?.let { (n, total) ->
+            sub.append(if (total > 0) "  ·  Lagu ke $n dari $total" else "  ·  Lagu ke $n")
+        }
         sub.setTextColor(Color.WHITE)
         btn.text = if (l.playing) "❚❚" else "▶"
         btn.textSize = if (l.playing) 20f else 24f

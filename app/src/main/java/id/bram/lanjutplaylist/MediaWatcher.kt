@@ -81,6 +81,8 @@ class MediaWatcher : NotificationListenerService() {
             if (!resumeWanted) msg("Memutar ${p.name}…") else msg("Memutar ${p.name} — lanjut ke \"$title\"…")
 
             if (p.service == "spotify") {
+                if (!resumeWanted) instance?.wantAnchor(p,
+                    instance?.controllerFor("spotify")?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE))
                 instance?.beginResume(if (resumeWanted) resumeFor(c, p, hasVid = false) else null)
                 launchSpotify(c, p, viaSession, msg)
                 return
@@ -394,7 +396,7 @@ class MediaWatcher : NotificationListenerService() {
         val playing = st.state == PlaybackState.STATE_PLAYING
         val active = all.firstOrNull { it.id == activeId }
         val match = all.firstOrNull { it.service == "spotify" && it.listId == ctx }
-        if (match != null && playing) { lastSpotifyCtx = ctx; ensureRepeat(c) }
+        if (match != null && playing) { lastSpotifyCtx = ctx; ensureRepeat(c); learnOrder(match, c) }
 
         if (match == null) {
             // The playlist we were on just ended and Spotify went on to other songs → loop it.
@@ -552,6 +554,72 @@ class MediaWatcher : NotificationListenerService() {
     /** Live state of an app's player, or null if it has no session. */
     data class Live(val title: String?, val artist: String?, val pos: Long, val dur: Long, val playing: Boolean, val trackId: String?)
 
+    // ---------------------------------------------------------------- "lagu ke X dari Y"
+
+    /** Spotify doesn't share a playlist's contents, so we learn the order from its queue. */
+    private fun orderPrefs() = getSharedPreferences("order", MODE_PRIVATE)
+    private fun order(pid: String) = (orderPrefs().getString(pid, "") ?: "").split(',').filter { it.isNotEmpty() }
+    private fun totalOf(pid: String) = orderPrefs().getInt("$pid#n", 0)
+    private fun saveOrder(pid: String, l: List<String>, total: Int) =
+        orderPrefs().edit().putString(pid, l.joinToString(",")).putInt("$pid#n", total).apply()
+
+    /** Spotify's queue starts at the current track; ids from there on. */
+    private fun queueIds(c: MediaController): List<String> {
+        val q = c.queue.orEmpty()
+        val act = c.playbackState?.activeQueueItemId ?: -1
+        val from = q.indexOfFirst { it.queueId == act }.let { if (it < 0) 0 else it }
+        return q.drop(from).mapNotNull { it.description.mediaId }
+    }
+
+    /** Playlist p was just started from its first track: remember the order from here. */
+    private val anchorWanted = HashMap<String, String?>()   // playlist id → title playing at launch
+    fun wantAnchor(p: Playlist, titleAtLaunch: String?) { if (p.service == "spotify") anchorWanted[p.id] = titleAtLaunch }
+
+    private fun anchor(pid: String, c: MediaController) {
+        val ids = queueIds(c)
+        if (ids.size >= 2) saveOrder(pid, ids, 0)
+    }
+
+    private fun learnOrder(p: Playlist, c: MediaController) {
+        if (anchorWanted.containsKey(p.id)) {
+            val t0 = anchorWanted[p.id]
+            val t = c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            if (t != null && norm(t) != norm(t0) && pending == null && jumpLeft == 0) {
+                anchorWanted.remove(p.id); anchor(p.id, c)
+            }
+            return
+        }
+        val ids = queueIds(c)
+        val l = order(p.id)
+        if (ids.isEmpty() || l.isEmpty()) return
+        val k = l.indexOf(ids[0])
+        if (k < 0) return
+        // With repeat on, the queue wraps around to the first track → that gives the total.
+        val wrap = ids.indexOf(l[0]).takeIf { it > 0 }
+        val fresh = if (wrap != null) ids.subList(0, wrap) else ids
+        var total = totalOf(p.id)
+        if (wrap != null) total = k + wrap
+        val merged = if (k + fresh.size > l.size) l.subList(0, k) + fresh else l
+        if (merged.size != l.size || total != totalOf(p.id)) saveOrder(p.id, merged, total)
+    }
+
+    /** (track number 1-based, total or 0 if not known yet) for the playlist that is playing. */
+    fun trackNumber(p: Playlist): Pair<Int, Int>? {
+        val c = controllerFor(p.service) ?: return null
+        if (p.service == "spotify") {
+            val cur = trackIdOf(c) ?: return null
+            val l = order(p.id)
+            val i = l.indexOf(cur)
+            if (i < 0) return null
+            val total = totalOf(p.id)
+            return (i + 1) to (if (total >= i + 1) total else 0)
+        }
+        val items = YtApi.cached(this, p.listId) ?: return null
+        val title = c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: return null
+        val m = YtApi.match(items, title, c.metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)) ?: return null
+        return (items.indexOf(m) + 1) to items.size
+    }
+
     fun live(service: String): Live? {
         val c = controllerFor(service) ?: return null
         val md = c.metadata
@@ -667,7 +735,10 @@ class MediaWatcher : NotificationListenerService() {
             finish("Berhenti: lagu terakhir tidak ketemu di playlist ini"); return false
         }
         // Back at the first track after jumping → the saved track isn't in this playlist.
-        if (r.firstTrackId == null) r.firstTrackId = curId ?: title
+        if (r.firstTrackId == null) {
+            r.firstTrackId = curId ?: title
+            if (r.skips == 0 && norm(title) != norm(r.titleAtLaunch)) anchor(r.playlistId, c)
+        }
         else if (r.skips > 0 && (curId ?: title) == r.firstTrackId) {
             finish("Lagu terakhir tidak ada di playlist ini"); return false
         }
