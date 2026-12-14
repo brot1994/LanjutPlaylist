@@ -60,7 +60,21 @@ class AutoService : MediaBrowserServiceCompat() {
             holdTrack = t; holdState = state
             handler.removeCallbacks(burst)
             reassert(); lastHold = SystemClock.elapsedRealtime()
-            for (d in longArrayOf(500, 1500, 3000)) handler.postDelayed(burst, d)
+            for (d in longArrayOf(500, 1500, 3000, 5000, 8000, 12000)) handler.postDelayed(burst, d)
+        }
+        // Steady guard while music plays: every 10 s, so a late grab by YT Music / Spotify
+        // (e.g. after a song ends by itself) doesn't stick.
+        handler.removeCallbacks(guard)
+        if (state == android.media.session.PlaybackState.STATE_PLAYING) handler.postDelayed(guard, 10_000)
+    }
+
+    private val guard = object : Runnable {
+        override fun run() {
+            if (!holdAuto || radio()) return
+            val st = MediaWatcher.instance?.currentController()?.playbackState?.state
+            if (st != android.media.session.PlaybackState.STATE_PLAYING) return
+            reassert()
+            handler.postDelayed(this, 10_000)
         }
     }
 
