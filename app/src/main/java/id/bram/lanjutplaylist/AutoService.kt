@@ -94,7 +94,13 @@ class AutoService : MediaBrowserServiceCompat() {
             override fun run() {
                 val stopped = c.playbackState?.state != android.media.session.PlaybackState.STATE_PLAYING
                 val waited = SystemClock.elapsedRealtime() - t0
-                if (!stopped && waited < 300) { handler.postDelayed(this, 10); return }
+                if (!stopped && waited < 1500) { handler.postDelayed(this, 10); return }
+                if (!stopped) {
+                    // never confirmed paused: a claim now would fail anyway — just resume the music
+                    tc.play()
+                    AaLog.log(this@AutoService, "MANUVER batal: app tidak melapor pause dalam 1,5 dtk")
+                    return
+                }
                 reassert()
                 handler.postDelayed({
                     tc.play()
