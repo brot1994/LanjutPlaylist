@@ -81,9 +81,13 @@ class AutoService : MediaBrowserServiceCompat() {
     private val burst = Runnable { if (holdAuto && !radio()) reassert() }
 
     private fun reassert() {
+        // Look like a player that just *started* playing (buffering → playing), which is what
+        // Android Auto seems to rank its dashboard pages by — not merely "became active".
         session.isActive = false
+        session.setPlaybackState(PlaybackStateCompat.Builder().setActions(ACTIONS)
+            .setState(PlaybackStateCompat.STATE_BUFFERING, 0, 0f, SystemClock.elapsedRealtime()).build())
         session.isActive = true
-        pushState()
+        handler.postDelayed({ pushState() }, 120)
     }
 
     private fun holdSoon() {
