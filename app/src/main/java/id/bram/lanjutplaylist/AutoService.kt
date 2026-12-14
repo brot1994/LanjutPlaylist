@@ -1,5 +1,7 @@
 package id.bram.lanjutplaylist
 
+import android.content.ComponentName
+import android.content.Context
 import android.media.MediaMetadata
 import android.media.session.PlaybackState
 import android.os.Bundle
@@ -40,52 +42,58 @@ class AutoService : MediaBrowserServiceCompat() {
     // ------------------------------------------------------------ experiment: stay on screen
 
     private var holdTrack: String? = null
-    private var lastHold = 0L
+    private var lastManeuver = 0L
 
-    /**
-     * Android Auto shows the app whose media session was most recently active & playing —
-     * that's YT Music / Spotify once they start. Re-activating our own (mirror) session
-     * a few times per track moves it back to the top of that list.
+    /*
+     * What the log showed: Android ranks media sessions by who is actually making sound.
+     * While YT Music / Spotify play, re-activating our session never moves it above them;
+     * it only works in a moment when they're silent (e.g. paused between songs). After that
+     * we stay #1 even when they resume. So: check the ranking, and only if we're not #1,
+     * pause the music for a blink at the start of a song, claim, and play again.
      */
-    private var holdState = -1
+
+    /** Is Lanjut Playlist #1 in Android's media-session ranking (what Android Auto follows)? */
+    private fun lanjutTop(): Boolean = try {
+        val m = getSystemService(Context.MEDIA_SESSION_SERVICE) as android.media.session.MediaSessionManager
+        m.getActiveSessions(ComponentName(this, MediaWatcher::class.java)).firstOrNull()?.packageName == packageName
+    } catch (_: Exception) { true }
 
     private fun maybeHold() {
         if (!holdAuto || radio()) return
         val c = MediaWatcher.instance?.currentController() ?: return
-        val state = c.playbackState?.state ?: return
         val t = c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
-        // New track or play/pause: YT Music / Spotify just grabbed the screen → take it back
-        // right away, then a few quick repeats while they settle.
-        if (t != holdTrack || state != holdState) {
-            holdTrack = t; holdState = state
-            handler.removeCallbacks(burst)
-            reassert(); lastHold = SystemClock.elapsedRealtime()
-            for (d in longArrayOf(500, 1500, 3000, 5000, 8000, 12000)) handler.postDelayed(burst, d)
-        }
-        // Steady guard while music plays: every 10 s, so a late grab by YT Music / Spotify
-        // (e.g. after a song ends by itself) doesn't stick.
-        handler.removeCallbacks(guard)
-        if (state == android.media.session.PlaybackState.STATE_PLAYING) handler.postDelayed(guard, 10_000)
-    }
-
-    private val guard = object : Runnable {
-        override fun run() {
-            if (!holdAuto || radio()) return
-            val st = MediaWatcher.instance?.currentController()?.playbackState?.state
-            if (st != android.media.session.PlaybackState.STATE_PLAYING) return
-            reassert()
-            handler.postDelayed(this, 10_000)
+        if (t != holdTrack) {
+            holdTrack = t
+            handler.postDelayed({ tryClaim("lagu baru") }, 700)
         }
     }
 
-    private val burst = Runnable { if (holdAuto && !radio()) reassert() }
+    private fun tryClaim(why: String, attempt: Int = 0) {
+        if (!holdAuto || radio()) return
+        val w = MediaWatcher.instance ?: return
+        if (w.resuming || w.jumpLeft > 0) {           // let the resume / jump finish first
+            if (attempt < 20) handler.postDelayed({ tryClaim(why, attempt + 1) }, 1500)
+            return
+        }
+        if (lanjutTop()) { AaLog.log(this, "SUDAH #1 ($why)"); return }
+        val c = w.currentController() ?: return
+        if (c.playbackState?.state != android.media.session.PlaybackState.STATE_PLAYING) {
+            // Music silent right now → a plain claim is enough.
+            reassert(); return
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastManeuver < 8000) return
+        lastManeuver = now
+        AaLog.log(this, "MANUVER pause → klaim → play ($why)")
+        val tc = c.transportControls
+        tc.pause()
+        handler.postDelayed({ reassert() }, 150)
+        handler.postDelayed({ tc.play() }, 350)
+        handler.postDelayed({ AaLog.orderIfChanged(this, "1 dtk sesudah manuver", force = true) }, 1350)
+    }
 
     private fun reassert() {
         AaLog.log(this, "KLAIM ULANG")
-        AaLog.orderIfChanged(this, "sebelum klaim", force = true)
-        handler.postDelayed({ AaLog.orderIfChanged(this, "0,5 dtk sesudah klaim", force = true) }, 500)
-        // Look like a player that just *started* playing (buffering → playing), which is what
-        // Android Auto seems to rank its dashboard pages by — not merely "became active".
         session.isActive = false
         session.setPlaybackState(PlaybackStateCompat.Builder().setActions(ACTIONS)
             .setState(PlaybackStateCompat.STATE_BUFFERING, 0, 0f, SystemClock.elapsedRealtime()).build())
@@ -96,7 +104,7 @@ class AutoService : MediaBrowserServiceCompat() {
     private fun holdSoon() {
         if (!holdAuto) return
         holdTrack = null
-        for (d in longArrayOf(800, 1500, 3000, 6000)) handler.postDelayed({ if (!radio()) reassert() }, d)
+        handler.postDelayed({ tryClaim("pilih playlist") }, 2500)
     }
 
     override fun onCreate() {
@@ -245,7 +253,7 @@ class AutoService : MediaBrowserServiceCompat() {
     private fun fromRadioToMusic() {
         AaLog.log(this, "RADIO → MUSIK (radio ditutup)")
         if (!RadioClient.isPlaying && !RadioClient.isBuffering) RadioClient.shutdown()
-        holdTrack = null; holdState = -1
+        holdTrack = null
         pushState()
         holdSoon()
     }
