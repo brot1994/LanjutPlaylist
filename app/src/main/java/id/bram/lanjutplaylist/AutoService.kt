@@ -203,8 +203,22 @@ class AutoService : MediaBrowserServiceCompat() {
         if (RadioClient.isPlaying || RadioClient.isBuffering) { lastSource = "radio"; return true }
         val musicPlaying = MediaWatcher.instance?.currentController()?.playbackState?.state ==
             android.media.session.PlaybackState.STATE_PLAYING
-        if (musicPlaying) { lastSource = "music"; return false }
+        if (musicPlaying) {
+            if (lastSource == "radio") handler.post { fromRadioToMusic() }
+            lastSource = "music"; return false
+        }
         return lastSource == "radio"
+    }
+
+    /**
+     * YT Music / Spotify took over from the radio. Let go of the paused radio player completely
+     * (otherwise Android Auto keeps treating us as "the radio") and claim the screen for music.
+     */
+    private fun fromRadioToMusic() {
+        if (RadioClient.hasItem && !RadioClient.isPlaying && !RadioClient.isBuffering) RadioClient.stop()
+        holdTrack = null; holdState = -1
+        pushState()
+        holdSoon()
     }
 
     /** "Play" with YT Music not running → resume the active (or first) playlist. */
