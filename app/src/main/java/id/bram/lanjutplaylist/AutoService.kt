@@ -15,6 +15,7 @@ import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import androidx.media.MediaBrowserServiceCompat
 import id.bram.lanjutplaylist.Store.holdAuto
+import id.bram.lanjutplaylist.Store.holdManeuver
 import id.bram.lanjutplaylist.Store.jumpStep
 
 /**
@@ -80,6 +81,11 @@ class AutoService : MediaBrowserServiceCompat() {
         if (c.playbackState?.state != android.media.session.PlaybackState.STATE_PLAYING) {
             // Music silent right now → a plain claim is enough.
             reassert(); return
+        }
+        if (!holdManeuver) {
+            // Never touch the user's music by default (pausing it made YT Music go silent).
+            AaLog.log(this, "BELUM #1 ($why) — manuver mati, musik tidak diganggu")
+            return
         }
         val now = SystemClock.elapsedRealtime()
         if (now - lastManeuver < 8000) return

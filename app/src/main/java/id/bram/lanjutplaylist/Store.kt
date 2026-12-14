@@ -131,6 +131,11 @@ object Store {
         get() = prefs(this).getBoolean("holdAuto", false)
         set(v) = prefs(this).edit().putBoolean("holdAuto", v).apply()
 
+    /** Experiment: pause → claim → play at a song's start. Off by default — it made YT Music go silent. */
+    var Context.holdManeuver: Boolean
+        get() = prefs(this).getBoolean("holdManeuver", false)
+        set(v) = prefs(this).edit().putBoolean("holdManeuver", v).apply()
+
     var Context.seekToPos: Boolean
         get() = prefs(this).getBoolean("seek", true)
         set(v) = prefs(this).edit().putBoolean("seek", v).apply()

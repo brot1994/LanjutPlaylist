@@ -20,6 +20,7 @@ import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
 import id.bram.lanjutplaylist.Store.holdAuto
+import id.bram.lanjutplaylist.Store.holdManeuver
 import id.bram.lanjutplaylist.Store.jumpStep
 import id.bram.lanjutplaylist.Store.loopPlaylist
 import id.bram.lanjutplaylist.Store.seekToPos
@@ -113,6 +114,14 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE); isChecked = holdAuto
             buttonTintList = android.content.res.ColorStateList.valueOf(red)
             setOnCheckedChangeListener { _, b -> holdAuto = b }
+        })
+        root.addView(CheckBox(this).apply {
+            musicOnly.add(this)
+            text = "   ↳ Paksa dengan jeda sekejap (BISA MEMBUAT SUARA HILANG — uji saat parkir saja)"
+            textSize = 13f
+            setTextColor(Color.parseColor("#FFB74D")); isChecked = holdManeuver
+            buttonTintList = android.content.res.ColorStateList.valueOf(red)
+            setOnCheckedChangeListener { _, b -> holdManeuver = b }
         })
         root.addView(CheckBox(this).apply {
             musicOnly.add(this)
