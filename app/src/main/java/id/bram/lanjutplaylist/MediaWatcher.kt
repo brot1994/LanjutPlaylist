@@ -218,8 +218,11 @@ class MediaWatcher : NotificationListenerService() {
     val listeners = LinkedHashSet<() -> Unit>()
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
+        AaLog.orderIfChanged(this, "sesi berubah")
         attach(list ?: emptyList())
     }
+    private var logTitle: String? = null
+    private var logState = -1
 
     private val callback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) { tick() }
@@ -307,6 +310,13 @@ class MediaWatcher : NotificationListenerService() {
         nowArtist = c?.metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
         nowPlaying = c?.playbackState?.state == PlaybackState.STATE_PLAYING
         nowService = when (c?.packageName) { SPOTIFY -> "spotify"; YTM -> "ytm"; else -> null }
+        val stNow = c?.playbackState?.state ?: -1
+        if (nowTitle != logTitle || stNow != logState) {
+            if (nowTitle != logTitle) AaLog.log(this, "LAGU  ${nowService ?: "-"}: ${nowTitle ?: "-"}")
+            else AaLog.log(this, "STATUS ${nowService ?: "-"}: ${if (stNow == PlaybackState.STATE_PLAYING) "play" else stNow.toString()}")
+            logTitle = nowTitle; logState = stNow
+            AaLog.orderIfChanged(this, "setelah lagu/status")
+        }
         if (nowPlaying && c != null && !RadioClient.isPlaying) {
             val svc = nowService ?: "ytm"
             Lyrics.onMusic(nowTitle, nowArtist, c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0) {

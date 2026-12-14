@@ -135,6 +135,11 @@ class MainActivity : AppCompatActivity() {
             musicOnly.add(this)
         })
         root.addView(TextView(this).apply {
+            text = "Log Android Auto"
+            textSize = 13f; setTextColor(Color.parseColor("#FF8A80")); setPadding(0, dp(8), 0, dp(4))
+            setOnClickListener { showAaLog() }
+        })
+        root.addView(TextView(this).apply {
             text = "Info sesi (diagnostik)"
             textSize = 13f; setTextColor(Color.parseColor("#FF8A80")); setPadding(0, dp(8), 0, dp(8))
             setOnClickListener { showDiagnostics() }
@@ -765,6 +770,24 @@ class MainActivity : AppCompatActivity() {
         // Spotify prefixes shares with e.g. "Give this playlist a listen: " / "Dengarkan playlist ini: ".
         if (before.contains(": ")) before = before.substringAfter(": ").trim()
         showAddDialog(text, subject ?: before.ifEmpty { null })
+    }
+
+    private fun showAaLog() {
+        AaLog.orderIfChanged(this, "buka log", force = true)
+        val txt = AaLog.text(this).ifEmpty { "Log masih kosong. Pakai Android Auto dulu, lalu buka lagi." }
+        val tv = TextView(this).apply {
+            text = txt.lines().takeLast(250).joinToString("\n"); textSize = 11f; setTextIsSelectable(true)
+            typeface = Typeface.MONOSPACE; setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        val sv = ScrollView(this).apply { addView(tv); post { fullScroll(View.FOCUS_DOWN) } }
+        AlertDialog.Builder(this).setTitle("Log Android Auto").setView(sv)
+            .setPositiveButton("Salin semua") { _, _ ->
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                    .setPrimaryClip(ClipData.newPlainText("log", AaLog.text(this)))
+                toast("Log disalin — tempel ke chat")
+            }
+            .setNeutralButton("Hapus log") { _, _ -> AaLog.clear(this); toast("Log dihapus") }
+            .setNegativeButton("Tutup", null).show()
     }
 
     private fun showDiagnostics() {

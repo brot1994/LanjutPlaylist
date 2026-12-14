@@ -81,6 +81,9 @@ class AutoService : MediaBrowserServiceCompat() {
     private val burst = Runnable { if (holdAuto && !radio()) reassert() }
 
     private fun reassert() {
+        AaLog.log(this, "KLAIM ULANG")
+        AaLog.orderIfChanged(this, "sebelum klaim", force = true)
+        handler.postDelayed({ AaLog.orderIfChanged(this, "0,5 dtk sesudah klaim", force = true) }, 500)
         // Look like a player that just *started* playing (buffering → playing), which is what
         // Android Auto seems to rank its dashboard pages by — not merely "became active".
         session.isActive = false
@@ -108,6 +111,7 @@ class AutoService : MediaBrowserServiceCompat() {
     }
 
     override fun onDestroy() {
+        AaLog.log(this, "Android Auto TERPUTUS")
         watcherHooked?.listeners?.remove(mirror)
         RadioClient.listeners.remove(mirror)
         handler.removeCallbacksAndMessages(null)
@@ -129,8 +133,11 @@ class AutoService : MediaBrowserServiceCompat() {
 
     // ------------------------------------------------------------ browse tree
 
-    override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?) =
-        BrowserRoot("root", null)
+    override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?): BrowserRoot {
+        AaLog.log(this, "TERSAMBUNG oleh $clientPackageName")
+        AaLog.orderIfChanged(this, "tersambung", force = true)
+        return BrowserRoot("root", null)
+    }
 
     private fun folder(id: String, title: String, sub: String) = MediaBrowserCompat.MediaItem(
         MediaDescriptionCompat.Builder().setMediaId(id).setTitle(title).setSubtitle(sub).build(),
@@ -177,6 +184,7 @@ class AutoService : MediaBrowserServiceCompat() {
 
     private val callback = object : MediaSessionCompat.Callback() {
         override fun onCustomAction(action: String?, extras: Bundle?) {
+            AaLog.log(this@AutoService, "TOMBOL $action")
             if (action != "jump" || radio()) return
             val w = MediaWatcher.instance ?: return
             if (w.jumpLeft > 0) { w.cancelJump(); return }
@@ -184,6 +192,7 @@ class AutoService : MediaBrowserServiceCompat() {
         }
 
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
+            AaLog.log(this@AutoService, "PILIH dari Android Auto: $mediaId")
             if (mediaId?.startsWith("radio:") == true) {
                 val st = RadioStore.get(this@AutoService, mediaId.removePrefix("radio:")) ?: return
                 lastSource = "radio"
@@ -234,6 +243,7 @@ class AutoService : MediaBrowserServiceCompat() {
      * (otherwise Android Auto keeps treating us as "the radio") and claim the screen for music.
      */
     private fun fromRadioToMusic() {
+        AaLog.log(this, "RADIO → MUSIK (radio ditutup)")
         if (!RadioClient.isPlaying && !RadioClient.isBuffering) RadioClient.shutdown()
         holdTrack = null; holdState = -1
         pushState()
