@@ -64,7 +64,7 @@ class AutoService : MediaBrowserServiceCompat() {
         val t = c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
         if (t != holdTrack) {
             holdTrack = t
-            handler.postDelayed({ tryClaim("lagu baru") }, 700)
+            handler.postDelayed({ tryClaim("lagu baru") }, 250)
         }
     }
 
@@ -86,10 +86,23 @@ class AutoService : MediaBrowserServiceCompat() {
         lastManeuver = now
         AaLog.log(this, "MANUVER pause → klaim → play ($why)")
         val tc = c.transportControls
+        val t0 = SystemClock.elapsedRealtime()
         tc.pause()
-        handler.postDelayed({ reassert() }, 150)
-        handler.postDelayed({ tc.play() }, 350)
-        handler.postDelayed({ AaLog.orderIfChanged(this, "1 dtk sesudah manuver", force = true) }, 1350)
+        // Claim the instant the app reports it stopped (the log showed that's all it takes),
+        // then play right away: keeps the silence to a blink.
+        handler.post(object : Runnable {
+            override fun run() {
+                val stopped = c.playbackState?.state != android.media.session.PlaybackState.STATE_PLAYING
+                val waited = SystemClock.elapsedRealtime() - t0
+                if (!stopped && waited < 300) { handler.postDelayed(this, 10); return }
+                reassert()
+                handler.postDelayed({
+                    tc.play()
+                    AaLog.log(this@AutoService, "MANUVER selesai, senyap ±${SystemClock.elapsedRealtime() - t0} ms")
+                }, 30)
+            }
+        })
+        handler.postDelayed({ AaLog.orderIfChanged(this, "1 dtk sesudah manuver", force = true) }, 1200)
     }
 
     private fun reassert() {
