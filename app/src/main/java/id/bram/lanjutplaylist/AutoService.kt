@@ -176,7 +176,8 @@ class AutoService : MediaBrowserServiceCompat() {
             }
             val p = mediaId?.let { Store.get(this@AutoService, it) } ?: return
             lastSource = "music"
-            if (RadioClient.isPlaying || RadioClient.isBuffering) RadioClient.pause()
+            // Close the radio entirely (not just pause) so Android Auto stops treating us as radio.
+            RadioClient.shutdown()
             errorText = null
             showMessage("Memutar ${p.name}…")
             MediaWatcher.start(this@AutoService, p, fromStart = false, viaSession = true) { m ->
@@ -215,7 +216,7 @@ class AutoService : MediaBrowserServiceCompat() {
      * (otherwise Android Auto keeps treating us as "the radio") and claim the screen for music.
      */
     private fun fromRadioToMusic() {
-        if (RadioClient.hasItem && !RadioClient.isPlaying && !RadioClient.isBuffering) RadioClient.stop()
+        if (!RadioClient.isPlaying && !RadioClient.isBuffering) RadioClient.shutdown()
         holdTrack = null; holdState = -1
         pushState()
         holdSoon()

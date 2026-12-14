@@ -207,6 +207,18 @@ object RadioClient {
 
     fun stop() { controller?.stop(); controller?.clearMediaItems(); changed() }
 
+    /**
+     * Close the radio completely: stop, and disconnect so the radio service (and its media
+     * session) goes away. Android Auto then no longer sees a paused radio from this app.
+     */
+    fun shutdown() {
+        val mc = controller ?: return
+        try { mc.stop(); mc.clearMediaItems() } catch (_: Exception) {}
+        try { mc.release() } catch (_: Exception) {}
+        controller = null
+        changed()
+    }
+
     /** Next / previous station in the list (used by Android Auto & steering-wheel buttons). */
     fun step(c: Context, delta: Int) {
         val l = RadioStore.all(c)
