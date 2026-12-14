@@ -265,7 +265,13 @@ class AutoService : MediaBrowserServiceCompat() {
         val mb = MediaMetadataCompat.Builder()
         if (md != null) {
             mb.putString(MediaMetadataCompat.METADATA_KEY_TITLE, md.getString(MediaMetadata.METADATA_KEY_TITLE))
-            mb.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, md.getString(MediaMetadata.METADATA_KEY_ARTIST))
+            // "Artist · Lagu 12/48" — the artist line shows on both the full player and the dashboard card.
+            val playing = Store.activeId(this)?.let { Store.get(this, it) }
+            val num = playing?.let { MediaWatcher.instance?.trackNumber(it) }
+            val artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
+            val tag = num?.let { (n, total) -> if (total > 0) "Lagu $n/$total" else "Lagu $n" }
+            mb.putString(MediaMetadataCompat.METADATA_KEY_ARTIST,
+                listOf(artist, tag ?: "").filter { it.isNotEmpty() }.joinToString("  ·  "))
             mb.putString(MediaMetadataCompat.METADATA_KEY_ALBUM, md.getString(MediaMetadata.METADATA_KEY_ALBUM))
             mb.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, md.getLong(MediaMetadata.METADATA_KEY_DURATION))
             (md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART))
