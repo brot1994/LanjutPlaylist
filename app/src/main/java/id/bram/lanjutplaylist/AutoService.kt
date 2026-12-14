@@ -114,6 +114,7 @@ class AutoService : MediaBrowserServiceCompat() {
         sessionToken = session.sessionToken
         session.isActive = true
         RadioClient.listeners.add(mirror)
+        handler.postDelayed(clock, 5000)
         hookWatcher()
         pushState()
     }
@@ -272,6 +273,31 @@ class AutoService : MediaBrowserServiceCompat() {
         handler.postDelayed({ if (errorText == m) { errorText = null; pushState() } }, 6000)
     }
 
+    private fun mmss(ms: Long): String { val t = ms / 1000; return "%d:%02d".format(t / 60, t % 60) }
+
+    // The metadata is now re-sent every few seconds (for the time), so send a small cover.
+    private var artSrc: android.graphics.Bitmap? = null
+    private var artSmall: android.graphics.Bitmap? = null
+    private fun smallArt(b: android.graphics.Bitmap): android.graphics.Bitmap {
+        if (b === artSrc) return artSmall ?: b
+        artSrc = b
+        val max = 320
+        artSmall = if (b.width <= max && b.height <= max) b else {
+            val k = max.toFloat() / maxOf(b.width, b.height)
+            android.graphics.Bitmap.createScaledBitmap(b, (b.width * k).toInt(), (b.height * k).toInt(), true)
+        }
+        return artSmall!!
+    }
+
+    /** Refresh the "1:32 / 4:34" every 5 s while music plays. */
+    private val clock = object : Runnable {
+        override fun run() {
+            if (!radio() && MediaWatcher.instance?.currentController()?.playbackState?.state ==
+                android.media.session.PlaybackState.STATE_PLAYING) pushState()
+            handler.postDelayed(this, 5000)
+        }
+    }
+
     private fun pushRadioState() {
         val st = RadioClient.stationId?.let { RadioStore.get(this, it) }
         val mb = MediaMetadataCompat.Builder()
@@ -306,12 +332,16 @@ class AutoService : MediaBrowserServiceCompat() {
             val num = playing?.let { MediaWatcher.instance?.trackNumber(it) }
             val artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
             val tag = num?.let { (n, total) -> if (total > 0) "Lagu $n/$total" else "Lagu $n" }
+            // "1:32 / 4:34" — the dashboard card only has a bar, no numbers.
+            val dur = md.getLong(MediaMetadata.METADATA_KEY_DURATION)
+            val time = c?.let { MediaWatcher.instance?.live(if (it.packageName == MediaWatcher.SPOTIFY) "spotify" else "ytm") }
+                ?.let { if (dur > 0) "${mmss(it.pos)} / ${mmss(dur)}" else null }
             mb.putString(MediaMetadataCompat.METADATA_KEY_ARTIST,
-                listOf(artist, tag ?: "").filter { it.isNotEmpty() }.joinToString("  ·  "))
+                listOf(artist, tag ?: "", time ?: "").filter { it.isNotEmpty() }.joinToString("  ·  "))
             mb.putString(MediaMetadataCompat.METADATA_KEY_ALBUM, md.getString(MediaMetadata.METADATA_KEY_ALBUM))
             mb.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, md.getLong(MediaMetadata.METADATA_KEY_DURATION))
             (md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART))
-                ?.let { mb.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it) }
+                ?.let { mb.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, smallArt(it)) }
         } else {
             mb.putString(MediaMetadataCompat.METADATA_KEY_TITLE, "Lanjut Playlist")
             mb.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "Pilih playlist dari daftar")
