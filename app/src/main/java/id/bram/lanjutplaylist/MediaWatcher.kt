@@ -192,6 +192,8 @@ class MediaWatcher : NotificationListenerService() {
     /** Was the last recorded track one of the playlist's final two songs? (YT Music, needs the track list) */
     /** Last track per playlist that we KNOW came from it (title, artist). */
     private val lastGood = HashMap<String, Pair<String, String?>>()
+    private var whyBelongs = ""
+    private var loggedCheck: String? = null
 
     /** Was the last track that surely came from the playlist one of its final three songs? */
     private fun endedAfterLast(p: Playlist, good: Pair<String, String?>?): Boolean {
@@ -456,11 +458,14 @@ class MediaWatcher : NotificationListenerService() {
         } else {
             val items = YtApi.cached(this, p.listId)
             if (!items.isNullOrEmpty()) {
-                if (YtApi.match(items, title, artist) != null) return true
-                if (norm(title) in Store.seen(this, p.id)) return true
+                YtApi.match(items, title, artist)?.let { m ->
+                    whyBelongs = "judul cocok (lagu ke ${items.indexOf(m) + 1} dari ${items.size})"; return true
+                }
+                // (No "seen before" check here: with the real track list it is the authority, and
+                // the seen list could contain suggestions recorded by the old buggy version.)
                 // Unknown track: maybe just added in YT Music. Re-read the playlist and don't
                 // judge until that read is done.
-                if (autoRefresh(p)) return null
+                if (autoRefresh(p)) { whyBelongs = "daftar lagu sedang dibaca ulang"; return null }
                 // Titles in YT Music and the API don't always agree. Second opinion: are the
                 // upcoming tracks in YT Music's queue mostly from this playlist?
                 val q = c.queue.orEmpty().take(15)
@@ -468,11 +473,13 @@ class MediaWatcher : NotificationListenerService() {
                     val hit = q.count { qi ->
                         YtApi.match(items, qi.description.title?.toString() ?: "", qi.description.subtitle?.toString()) != null
                     }
-                    if (hit * 2 >= q.size) return true
-                }
+                    if (hit * 2 >= q.size) { whyBelongs = "judul tidak ada, tapi $hit/${q.size} antrean dari playlist"; return true }
+                    whyBelongs = "judul tidak ada, antrean $hit/${q.size} dari playlist"
+                } else whyBelongs = "judul tidak ada di ${items.size} lagu"
                 return false
             }
         }
+        whyBelongs = "tidak ada daftar lagu (API)"
         // Without the playlist's track list (no API key / private playlist) we can't tell new
         // songs from autoplay, so never drop the playlist on a guess.
         return null
@@ -530,6 +537,10 @@ class MediaWatcher : NotificationListenerService() {
         val b = if (playing && sinceLaunch > 15_000) belongs(active, c, title, artist) else null
         // While the playlist is being re-read we don't know yet whether this track is in it:
         // record nothing (recording a suggestion here is what used to break the loop).
+        if (playing && sinceLaunch > 15_000 && loggedCheck != "$activeId|$title") {
+            loggedCheck = "$activeId|$title"
+            AaLog.log(this, "CEK \"$title\" → ${when (b) { true -> "DI playlist"; false -> "BUKAN playlist"; else -> "belum tahu" }} · $whyBelongs")
+        }
         if (b == null && playing && isRefreshing(active)) return
         if (b == true) lastGood[active.id] = title to artist
         if (b == false) {
