@@ -190,11 +190,21 @@ class MediaWatcher : NotificationListenerService() {
     }
 
     /** Was the last recorded track one of the playlist's final two songs? (YT Music, needs the track list) */
-    private fun endedAfterLast(p: Playlist): Boolean {
+    /** Last track per playlist that we KNOW came from it (title, artist). */
+    private val lastGood = HashMap<String, Pair<String, String?>>()
+
+    /** Was the last track that surely came from the playlist one of its final three songs? */
+    private fun endedAfterLast(p: Playlist, good: Pair<String, String?>?): Boolean {
         val items = YtApi.cached(this, p.listId) ?: return false
-        if (items.size < 2 || p.lastTitle == null) return false
-        val tail = items.takeLast(2)
-        return YtApi.match(tail, p.lastTitle!!, p.lastArtist) != null
+        val (t, a) = good ?: (p.lastTitle ?: return false) to p.lastArtist
+        if (items.size < 2) return false
+        return YtApi.match(items.takeLast(3), t, a) != null
+    }
+
+    private fun isRefreshing(p: Playlist): Boolean {
+        if (p.listId in refreshing) return true
+        val last = lastRefresh[p.listId] ?: return false
+        return SystemClock.elapsedRealtime() - last < 3_000
     }
 
     /** The playlist ran out and the app moved on to other songs: start it again from the top. */
@@ -205,6 +215,8 @@ class MediaWatcher : NotificationListenerService() {
         unmatched.clear()
         Store.update(this, p.id) { it.lastTitle = null; it.lastArtist = null; it.lastVideoId = null; it.lastPos = 0 }
         toast("🔁 ${p.name} selesai — diulang dari awal")
+        AaLog.log(this, "LOOP: ${p.name} habis → diulang dari awal")
+        lastGood.remove(p.id)
         start(this, Store.get(this, p.id) ?: p, fromStart = true, viaSession = true) { }
     }
 
@@ -480,7 +492,7 @@ class MediaWatcher : NotificationListenerService() {
         val now = SystemClock.elapsedRealtime()
         if (p.listId in refreshing) return true
         val last = lastRefresh[p.listId]
-        if (last != null && now - last < 20_000) return true
+        if (last != null && now - last < 3_000) return true
         if (last != null && now - last < 600_000) return false
         lastRefresh[p.listId] = now
         refreshing.add(p.listId)
@@ -515,8 +527,16 @@ class MediaWatcher : NotificationListenerService() {
         // Switched playlist inside the app (or autoplay radio after the end)?
         // Only let go after 3 DIFFERENT tracks in a row that don't belong (one odd title, or
         // sitting on one track for a while, must not drop the playlist).
-        if (playing && sinceLaunch > 15_000 && belongs(active, c, title, artist) == false) {
-            if (loopPlaylist && endedAfterLast(active)) { restartLoop(active); return }
+        val b = if (playing && sinceLaunch > 15_000) belongs(active, c, title, artist) else null
+        // While the playlist is being re-read we don't know yet whether this track is in it:
+        // record nothing (recording a suggestion here is what used to break the loop).
+        if (b == null && playing && isRefreshing(active)) return
+        if (b == true) lastGood[active.id] = title to artist
+        if (b == false) {
+            val good = lastGood[active.id]
+            val ended = endedAfterLast(active, good)
+            AaLog.log(this, "LOOP? \"$title\" bukan dari playlist · terakhir dari playlist: \"${good?.first}\" · di akhir daftar: $ended")
+            if (loopPlaylist && ended) { restartLoop(active); return }
             unmatched.add(norm(title))
             if (unmatched.size < 3) return
             unmatched.clear()
